@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `npm test` now works on Node 18/20: the quoted glob in the test script
+  relied on Node 21+ test-runner globbing, so CI failed on 18/20 while
+  passing on 22. The shell expands the pattern instead.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
