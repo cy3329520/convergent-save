@@ -1,0 +1,17 @@
+{
+  "progress": 5,
+  "bestScore": 9000,
+  "bestTimeMs": 61000,
+  "coinsEarned": { "phone": 100, "tablet": 30 },
+  "coinsSpent": { "phone": 0 },
+  "achievements": ["first-win", "collector"],
+  "unlockedLevels": [1, 2, 3, 4, 5],
+  "playerName": { "value": "tare", "clock": 1, "deviceId": "tablet" },
+  "history": [
+    { "id": "tablet-1", "ts": 1, "event": "level-complete", "level": 5 }
+  ],
+  "settings": {
+    "volume": { "value": 0.9, "clock": 4, "deviceId": "tablet" },
+    "muted": { "value": false, "clock": 1, "deviceId": "phone" }
+  }
+}

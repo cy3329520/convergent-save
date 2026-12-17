@@ -1,0 +1,19 @@
+name: Feature request
+description: A strategy, adapter, or modeling pattern you need
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What save data are you trying to merge, and why don't the current strategies fit?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed strategy/API, if you have one
+      description: Note how it stays commutative, associative and idempotent, if you can.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds you tried (custom strategy, modeling pattern, ...)

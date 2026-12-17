@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>convergent-save demo — merge two conflicting saves</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 1100px; padding: 0 1rem; line-height: 1.5; }
+  h1 { font-size: 1.5rem; margin-bottom: .25rem; }
+  .sub { opacity: .75; margin-top: 0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  label { font-weight: 600; display: block; margin-bottom: .35rem; }
+  textarea { width: 100%; min-height: 340px; font-family: ui-monospace, monospace; font-size: .82rem; box-sizing: border-box; padding: .6rem; }
+  pre { background: rgba(127,127,127,.12); padding: .8rem; overflow: auto; font-size: .85rem; }
+  button { font-size: 1rem; padding: .55rem 1.4rem; cursor: pointer; }
+  .actions { margin: 1rem 0; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  #error { color: #c0392b; font-weight: 600; white-space: pre-wrap; }
+  #balance { font-weight: 600; }
+  li { margin: .3rem 0; }
+  .conflict { font-weight: 600; }
+  code { font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>convergent-save demo</h1>
+<p class="sub">
+  Two conflicting saves from an HTML5 game. The local save is newer (level 8) but the
+  player spent 80 of 100 coins, so a whole-save "keep the higher score" merge would
+  roll back to the stale cloud save. Edit either side, then merge — every field is
+  resolved by its declared strategy, and the result is the same if you swap the sides.
+  This page is a single offline file; the merge logic below mirrors
+  <code>src/index.ts</code> in the repository (a test keeps them in agreement).
+</p>
+
+<details>
+  <summary>Schema used by this demo</summary>
+  <pre id="schemaView"></pre>
+</details>
+
+<div class="grid">
+  <div>
+    <label for="saveA">Local save (phone, newer — spent coins)</label>
+    <textarea id="saveA" spellcheck="false"></textarea>
+  </div>
+  <div>
+    <label for="saveB">Cloud save (older, plus a tablet session)</label>
+    <textarea id="saveB" spellcheck="false"></textarea>
+  </div>
+</div>
+
+<div class="actions">
+  <button id="mergeBtn" type="button">Merge</button>
+  <button id="swapBtn" type="button">Swap sides &amp; merge</button>
+  <button id="resetBtn" type="button">Reset example</button>
+  <span id="balance"></span>
+</div>
+<p id="error" role="alert"></p>
+
+<h2>Merged save</h2>
+<pre id="result">(press Merge)</pre>
+
+<h2>Per-field decisions</h2>
+<ul id="decisions"></ul>
+
+<script>
+"use strict";
+/* core:start — merge logic mirroring src/index.ts (built-in strategies).
+   Kept dependency-free and DOM-free so test/demo.test.mjs can extract
+   this section and verify it agrees with the library. */
+function stableStringify(v) {
+  if (v === undefined) return "undefined";
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return "[" + v.map(stableStringify).join(",") + "]";
+  return "{" + Object.keys(v).sort().map(function (k) {
+    return JSON.stringify(k) + ":" + stableStringify(v[k]);
+  }).join(",") + "}";
+}
+function deepEqual(a, b) { return stableStringify(a) === stableStringify(b); }
+function compareValues(a, b) {
+  function rank(v) { return typeof v === "number" ? 0 : typeof v === "string" ? 1 : typeof v === "boolean" ? 2 : 3; }
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  var sa = stableStringify(a), sb = stableStringify(b);
+  return sa < sb ? -1 : sa > sb ? 1 : 0;
+}
+function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+function totalCounter(c) {
+  if (!c) return 0;
+  return Object.values(c).reduce(function (s, n) { return s + n; }, 0);
+}
+
+function mergeField(path, def, a, b, decisions) {
+  var type = typeof def === "string" ? def : def.type;
+  function decide(result, reason, conflict) {
+    decisions.push({ path: path, strategy: type, a: clone(a), b: clone(b),
+                     result: clone(result), reason: reason, conflict: !!conflict });
+    return result;
+  }
+  if (a === undefined || b === undefined) {
+    return decide(clone(a === undefined ? b : a), "only present on one side; kept as-is", false);
+  }
+  if (type === "max" || type === "min") {
+    if (a === null || b === null) return decide(clone(a === null ? b : a), "null treated as unset", false);
+    if (typeof a !== "number" || typeof b !== "number") throw new Error(path + " must be a number");
+    var r = type === "max" ? Math.max(a, b) : Math.min(a, b);
+    return decide(r, type === "max" ? "kept higher value" : "kept lower value", a !== b);
+  }
+  if (type === "counter") {
+    var ca = a || {}, cb = b || {}, out = {};
+    Array.from(new Set(Object.keys(ca).concat(Object.keys(cb)))).sort().forEach(function (k) {
+      out[k] = Math.max(ca[k] || 0, cb[k] || 0);
+    });
+    return decide(out, "per-device max; total " + totalCounter(ca) + " + " +
+      totalCounter(cb) + " -> " + totalCounter(out), !deepEqual(ca, cb));
+  }
+  if (type === "union") {
+    var seen = new Map();
+    (a || []).concat(b || []).forEach(function (item) {
+      var key = stableStringify(item);
+      if (!seen.has(key)) seen.set(key, clone(item));
+    });
+    var union = Array.from(seen.values()).sort(compareValues);
+    return decide(union, "set union: " + union.length + " unique item(s)", !deepEqual(a, b));
+  }
+  if (type === "lww") {
+    [a, b].forEach(function (v) {
+      if (!v || typeof v.clock !== "number" || typeof v.deviceId !== "string" || !("value" in v)) {
+        throw new Error(path + " must be stamped {value, clock, deviceId}");
+      }
+    });
+    var winner, reason;
+    if (a.clock !== b.clock) {
+      winner = a.clock > b.clock ? a : b;
+      reason = "higher Lamport clock wins (" + winner.clock + ", device \"" + winner.deviceId + "\")";
+    } else if (a.deviceId !== b.deviceId) {
+      winner = a.deviceId > b.deviceId ? a : b;
+      reason = "equal clocks; deviceId tie-break: \"" + winner.deviceId + "\"";
+    } else {
+      winner = compareValues(a.value, b.value) >= 0 ? a : b;
+      reason = "same clock and deviceId; deterministic value tie-break";
+    }
+    return decide(clone(winner), reason, !deepEqual(a.value, b.value));
+  }
+  if (type === "appendLog") {
+    var byId = new Map();
+    (a || []).concat(b || []).forEach(function (entry) {
+      if (!entry || (typeof entry.id !== "string" && typeof entry.id !== "number")) {
+        throw new Error(path + " entries need an id");
+      }
+      var key = String(entry.id), existing = byId.get(key);
+      if (!existing || compareValues(entry, existing) > 0) byId.set(key, clone(entry));
+    });
+    function orderKey(e) { return typeof e.ts === "number" ? e.ts : typeof e.clock === "number" ? e.clock : 0; }
+    var log = Array.from(byId.values()).sort(function (x, y) {
+      var d = orderKey(x) - orderKey(y);
+      if (d !== 0) return d;
+      return String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0;
+    });
+    var note = "";
+    if (def.cap && log.length > def.cap) {
+      note = "; capped to the latest " + def.cap + " of " + log.length;
+      log = log.slice(log.length - def.cap);
+    }
+    return decide(log, "de-duplicated by id, sorted by (ts/clock, id): " + log.length + " entries" + note, !deepEqual(a, b));
+  }
+  if (type === "nested") {
+    if (a === null || b === null) return decide(clone(a === null ? b : a), "null treated as unset", false);
+    return mergeObject(def.schema, a, b, path, decisions);
+  }
+  throw new Error("unknown strategy " + type + " for " + path);
+}
+
+function mergeUnknown(path, a, b, decisions) {
+  function decide(result, reason, conflict) {
+    decisions.push({ path: path, strategy: "unknown", a: clone(a), b: clone(b),
+                     result: clone(result), reason: reason, conflict: !!conflict });
+    return result;
+  }
+  if (a === undefined || b === undefined) return decide(clone(a === undefined ? b : a), "undeclared field, only on one side", false);
+  if (deepEqual(a, b)) return decide(clone(a), "undeclared field, identical", false);
+  if (a === null || b === null) return decide(clone(a === null ? b : a), "undeclared field, null treated as unset", false);
+  if (typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+    var out = {};
+    Array.from(new Set(Object.keys(a).concat(Object.keys(b)))).sort().forEach(function (k) {
+      out[k] = mergeUnknown(path + "." + k, a[k], b[k], decisions);
+    });
+    return out;
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    var seen = new Map();
+    a.concat(b).forEach(function (item) {
+      var key = stableStringify(item);
+      if (!seen.has(key)) seen.set(key, clone(item));
+    });
+    return decide(Array.from(seen.values()).sort(compareValues),
+      "undeclared field: arrays merged as union — declare it in the schema", true);
+  }
+  return decide(clone(compareValues(a, b) >= 0 ? a : b),
+    "undeclared field with conflicting values: deterministic tie-break — declare this field", true);
+}
+
+function mergeObject(fields, a, b, basePath, decisions) {
+  var result = {};
+  Object.keys(fields).forEach(function (name) {
+    var path = basePath ? basePath + "." + name : name;
+    var value = mergeField(path, fields[name], a[name], b[name], decisions);
+    if (value !== undefined) result[name] = value;
+  });
+  Array.from(new Set(Object.keys(a).concat(Object.keys(b))))
+    .filter(function (k) { return !(k in fields); }).sort()
+    .forEach(function (name) {
+      var path = basePath ? basePath + "." + name : name;
+      var value = mergeUnknown(path, a[name], b[name], decisions);
+      if (value !== undefined) result[name] = value;
+    });
+  return result;
+}
+
+function mergeSavesDemo(fields, a, b) {
+  var decisions = [];
+  var merged = mergeObject(fields, a || {}, b || {}, "", decisions);
+  return { merged: merged, decisions: decisions };
+}
+/* core:end */
+
+var SCHEMA = {
+  progress: "max",
+  bestScore: "max",
+  bestTimeMs: "min",
+  coinsEarned: "counter",
+  coinsSpent: "counter",
+  achievements: "union",
+  unlockedLevels: "union",
+  playerName: "lww",
+  history: { type: "appendLog", cap: 100 },
+  settings: { type: "nested", schema: { volume: "lww", muted: "lww" } }
+};
+
+var EXAMPLE_A = {
+  progress: 8, bestScore: 12500, bestTimeMs: 45200,
+  coinsEarned: { phone: 100 }, coinsSpent: { phone: 80 },
+  achievements: ["first-win", "sharpshooter"],
+  unlockedLevels: [1, 2, 3, 4, 5, 6, 7, 8],
+  playerName: { value: "tare", clock: 3, deviceId: "phone" },
+  history: [
+    { id: "phone-1", ts: 1, event: "level-complete", level: 7 },
+    { id: "phone-2", ts: 2, event: "shop-purchase", item: "golden-rod", cost: 80 }
+  ],
+  settings: {
+    volume: { value: 0.6, clock: 2, deviceId: "phone" },
+    muted: { value: false, clock: 1, deviceId: "phone" }
+  }
+};
+var EXAMPLE_B = {
+  progress: 5, bestScore: 9000, bestTimeMs: 61000,
+  coinsEarned: { phone: 100, tablet: 30 }, coinsSpent: { phone: 0 },
+  achievements: ["first-win", "collector"],
+  unlockedLevels: [1, 2, 3, 4, 5],
+  playerName: { value: "tare", clock: 1, deviceId: "tablet" },
+  history: [{ id: "tablet-1", ts: 1, event: "level-complete", level: 5 }],
+  settings: {
+    volume: { value: 0.9, clock: 4, deviceId: "tablet" },
+    muted: { value: false, clock: 1, deviceId: "phone" }
+  }
+};
+
+var elA = document.getElementById("saveA");
+var elB = document.getElementById("saveB");
+var elResult = document.getElementById("result");
+var elDecisions = document.getElementById("decisions");
+var elError = document.getElementById("error");
+var elBalance = document.getElementById("balance");
+document.getElementById("schemaView").textContent = JSON.stringify(SCHEMA, null, 2);
+
+function resetExample() {
+  elA.value = JSON.stringify(EXAMPLE_A, null, 2);
+  elB.value = JSON.stringify(EXAMPLE_B, null, 2);
+}
+
+function fmt(v) {
+  var s = stableStringify(v);
+  return s.length > 90 ? s.slice(0, 87) + "..." : s;
+}
+
+function runMerge() {
+  elError.textContent = "";
+  elBalance.textContent = "";
+  var a, b;
+  try {
+    a = JSON.parse(elA.value);
+    b = JSON.parse(elB.value);
+  } catch (err) {
+    elError.textContent = "Invalid JSON: " + err.message;
+    return;
+  }
+  var out;
+  try {
+    out = mergeSavesDemo(SCHEMA, a, b);
+  } catch (err) {
+    elError.textContent = "Merge failed: " + err.message;
+    return;
+  }
+  elResult.textContent = JSON.stringify(out.merged, null, 2);
+  elDecisions.innerHTML = "";
+  out.decisions.forEach(function (d) {
+    var li = document.createElement("li");
+    if (d.conflict) li.className = "conflict";
+    li.textContent = d.path + " [" + d.strategy + "] " + fmt(d.a) + " vs " +
+      fmt(d.b) + " -> " + fmt(d.result) + " — " + d.reason;
+    elDecisions.appendChild(li);
+  });
+  if (out.merged.coinsEarned && out.merged.coinsSpent) {
+    var balance = totalCounter(out.merged.coinsEarned) - totalCounter(out.merged.coinsSpent);
+    elBalance.textContent = "Coin balance after merge: " + balance +
+      " (earned " + totalCounter(out.merged.coinsEarned) +
+      " - spent " + totalCounter(out.merged.coinsSpent) + "), progress " +
+      out.merged.progress + " — no rollback.";
+  }
+}
+
+document.getElementById("mergeBtn").addEventListener("click", runMerge);
+document.getElementById("swapBtn").addEventListener("click", function () {
+  var tmp = elA.value; elA.value = elB.value; elB.value = tmp;
+  runMerge();
+});
+document.getElementById("resetBtn").addEventListener("click", function () {
+  resetExample();
+  runMerge();
+});
+
+resetExample();
+runMerge();
+</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+{
+  "name": "convergent-save",
+  "version": "0.1.0",
+  "description": "Convergent (commutative, associative, idempotent) merging for local and cloud game/app saves \u2014 per-field strategies instead of whole-save last-write-wins.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./adapters": {
+      "types": "./dist/adapters.d.ts",
+      "import": "./dist/adapters.js"
+    }
+  },
+  "bin": {
+    "convergent-save": "./bin/convergent-save.mjs"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "pretest": "npm run build",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "save-game",
+    "cloud-save",
+    "merge",
+    "crdt",
+    "g-counter",
+    "last-writer-wins",
+    "offline-first",
+    "html5-game",
+    "localstorage",
+    "sync"
+  ],
+  "license": "MIT",
+  "author": "cy3329520",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cy3329520/convergent-save.git"
+  },
+  "homepage": "https://github.com/cy3329520/convergent-save#readme",
+  "bugs": {
+    "url": "https://github.com/cy3329520/convergent-save/issues"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false,
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

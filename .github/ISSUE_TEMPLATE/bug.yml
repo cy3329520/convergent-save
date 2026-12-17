@@ -1,0 +1,36 @@
+name: Bug report
+description: A merge produced the wrong result, or something crashed
+labels: [bug]
+body:
+  - type: textarea
+    id: schema
+    attributes:
+      label: Schema
+      description: The defineSchema(...) call or schema.json you used
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: save-a
+    attributes:
+      label: Save A (JSON)
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: save-b
+    attributes:
+      label: Save B (JSON)
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected merged result, and what you got instead
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: convergent-save version and runtime (Node/browser + version)

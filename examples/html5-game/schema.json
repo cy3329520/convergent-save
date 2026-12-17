@@ -1,0 +1,21 @@
+{
+  "fields": {
+    "progress": "max",
+    "bestScore": "max",
+    "bestTimeMs": "min",
+    "coinsEarned": "counter",
+    "coinsSpent": "counter",
+    "achievements": "union",
+    "unlockedLevels": "union",
+    "playerName": "lww",
+    "history": { "type": "appendLog", "cap": 100 },
+    "settings": {
+      "type": "nested",
+      "schema": {
+        "volume": "lww",
+        "muted": "lww"
+      }
+    }
+  },
+  "unknownFields": "merge"
+}
