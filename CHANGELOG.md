@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keys named `__proto__`, `constructor`, `toString`, etc. are now treated
+  as ordinary data everywhere: a counter device id, a declared schema
+  field, or an undeclared save field with such a name previously was
+  silently dropped (or read back as an inherited `Object.prototype`
+  member) instead of round-tripping through the merge.
+
 - `npm test` now works on Node 18/20: the quoted glob in the test script
   relied on Node 21+ test-runner globbing, so CI failed on 18/20 while
   passing on 22. The shell expands the pattern instead.

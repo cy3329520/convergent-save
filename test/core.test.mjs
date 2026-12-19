@@ -261,3 +261,40 @@ test("regression variant: coins as lww + progress as max", () => {
   assert.equal(merged.progress, 8);
   assert.equal(merged.coins.value, 20);
 });
+
+test("prototype-named keys are data: __proto__ device ids and fields round-trip", () => {
+  // A device literally named "__proto__" (e.g. from a JSON save) must not
+  // be silently dropped by counter increment/merge.
+  const inc = incrementCounter(null, "__proto__", 5);
+  assert.equal(Object.prototype.hasOwnProperty.call(inc, "__proto__"), true);
+  assert.equal(totalCounter(inc), 5);
+  assert.equal(JSON.stringify(inc), '{"__proto__":5}');
+  assert.equal(totalCounter(incrementCounter(inc, "__proto__", 2)), 7);
+
+  const counterSchema = defineSchema({ coins: "counter" });
+  const a = JSON.parse('{"coins":{"__proto__":5,"phone":1}}');
+  const b = { coins: { phone: 2 } };
+  const merged = mergeSaves(counterSchema, a, b);
+  assert.equal(JSON.stringify(merged), '{"coins":{"__proto__":5,"phone":2}}');
+  assert.equal(totalCounter(merged.coins), 7);
+  assert.deepEqual(mergeSaves(counterSchema, b, a), merged);
+  assert.equal(Object.getPrototypeOf(merged.coins), Object.prototype);
+
+  // A declared field named "__proto__", absent on one side.
+  const protoSchema = defineSchema(JSON.parse('{"__proto__":"max","x":"max"}'));
+  assert.deepEqual(Object.keys(protoSchema.fields).sort(), ["__proto__", "x"]);
+  const m2 = mergeSaves(protoSchema, { x: 1 }, JSON.parse('{"__proto__":7,"x":2}'));
+  assert.equal(JSON.stringify(m2), '{"__proto__":7,"x":2}');
+});
+
+test("undeclared __proto__/toString fields are kept, not read from the prototype", () => {
+  const s = defineSchema({ x: "max" });
+  const a = JSON.parse('{"x":1,"__proto__":{"polluted":1},"toString":"aaa"}');
+  const b = { x: 2, toString: "bbb" };
+  const merged = mergeSaves(s, a, b);
+  assert.equal(merged.x, 2);
+  assert.equal(merged.toString, "bbb");
+  assert.deepEqual(merged["__proto__"], { polluted: 1 });
+  assert.equal({}.polluted, undefined, "Object.prototype must not be polluted");
+  assert.equal(JSON.stringify(mergeSaves(s, b, a)), JSON.stringify(merged));
+});

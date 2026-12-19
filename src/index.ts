@@ -141,6 +141,32 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+/*
+ * Save data comes from JSON, so keys like "__proto__", "constructor" or
+ * "toString" are legitimate field/device names, not prototype tricks.
+ * Plain assignment `obj["__proto__"] = v` silently drops the value (or
+ * retargets the prototype for object values), and plain reads
+ * `obj["toString"]` return inherited members for absent keys. Every
+ * dynamic-key read/write below therefore goes through these helpers so
+ * such keys round-trip as ordinary own properties.
+ */
+function hasOwn(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+function ownValue(obj: Record<string, unknown>, key: string): unknown {
+  return hasOwn(obj, key) ? obj[key] : undefined;
+}
+
+function setOwn(obj: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(obj, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 function clone<T>(v: T): T {
   if (v === undefined || v === null || typeof v !== "object") return v;
   const sc = (globalThis as { structuredClone?: <U>(x: U) => U }).structuredClone;
@@ -263,7 +289,7 @@ export function defineSchema(
   }
   const normalized: Record<string, NormalizedField> = {};
   for (const [name, def] of Object.entries(fields)) {
-    normalized[name] = normalizeField(name, def);
+    setOwn(normalized, name, normalizeField(name, def));
   }
   return Object.freeze({ fields: Object.freeze(normalized), unknownFields });
 }
@@ -328,14 +354,15 @@ export function incrementCounter(
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     throw new TypeError("convergent-save: incrementCounter amount must be a positive number.");
   }
+  const keys = new Set(counter ? Object.keys(counter) : []);
+  keys.add(deviceId);
   const next: Counter = {};
-  if (counter) {
-    for (const k of Object.keys(counter).sort()) next[k] = counter[k] as number;
+  for (const k of [...keys].sort()) {
+    const current =
+      counter && hasOwn(counter, k) ? (counter[k] as number) : 0;
+    setOwn(next, k, current + (k === deviceId ? amount : 0));
   }
-  next[deviceId] = (next[deviceId] ?? 0) + amount;
-  const sorted: Counter = {};
-  for (const k of Object.keys(next).sort()) sorted[k] = next[k] as number;
-  return sorted;
+  return next;
 }
 
 /** Total of a counter across all devices. */
@@ -477,7 +504,14 @@ function mergeField(
       const cb = read(b, "right");
       const result: Counter = {};
       for (const k of [...new Set([...Object.keys(ca), ...Object.keys(cb)])].sort()) {
-        result[k] = Math.max(ca[k] ?? 0, cb[k] ?? 0);
+        setOwn(
+          result,
+          k,
+          Math.max(
+            (ownValue(ca, k) as number | undefined) ?? 0,
+            (ownValue(cb, k) as number | undefined) ?? 0,
+          ),
+        );
       }
       const ta = totalCounter(ca);
       const tb = totalCounter(cb);
@@ -637,7 +671,7 @@ function mergeUnknown(
   if (isPlainObject(a) && isPlainObject(b)) {
     const result: Record<string, unknown> = {};
     for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
-      result[k] = mergeUnknown(`${path}.${k}`, a[k], b[k], decisions);
+      setOwn(result, k, mergeUnknown(`${path}.${k}`, ownValue(a, k), ownValue(b, k), decisions));
     }
     return result;
   }
@@ -666,7 +700,7 @@ function mergeObject(
   decisions: MergeDecision[],
 ): Record<string, unknown> {
   const unknownKeys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
-    .filter((k) => !(k in schema.fields))
+    .filter((k) => !hasOwn(schema.fields, k))
     .sort();
   if (schema.unknownFields === "error" && unknownKeys.length > 0) {
     throw new Error(
@@ -679,13 +713,13 @@ function mergeObject(
   // Output shape is identical no matter which save was passed first.
   for (const [name, def] of Object.entries(schema.fields)) {
     const path = basePath ? `${basePath}.${name}` : name;
-    const value = mergeField(path, def, a[name], b[name], decisions);
-    if (value !== undefined) result[name] = value;
+    const value = mergeField(path, def, ownValue(a, name), ownValue(b, name), decisions);
+    if (value !== undefined) setOwn(result, name, value);
   }
   for (const name of unknownKeys) {
     const path = basePath ? `${basePath}.${name}` : name;
-    const value = mergeUnknown(path, a[name], b[name], decisions);
-    if (value !== undefined) result[name] = value;
+    const value = mergeUnknown(path, ownValue(a, name), ownValue(b, name), decisions);
+    if (value !== undefined) setOwn(result, name, value);
   }
   return result;
 }
