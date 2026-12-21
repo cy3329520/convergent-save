@@ -298,3 +298,10 @@ test("undeclared __proto__/toString fields are kept, not read from the prototype
   assert.equal({}.polluted, undefined, "Object.prototype must not be polluted");
   assert.equal(JSON.stringify(mergeSaves(s, b, a)), JSON.stringify(merged));
 });
+
+test("lww: malformed stamps from JSON (negative clock, empty deviceId) are rejected", () => {
+  const s = defineSchema({ name: "lww" });
+  const good = { name: stamp("a", 1, "phone") };
+  assert.throws(() => mergeSaves(s, good, { name: { value: "b", clock: -1, deviceId: "pc" } }), /lww/);
+  assert.throws(() => mergeSaves(s, good, { name: { value: "b", clock: 2, deviceId: "" } }), /lww/);
+});

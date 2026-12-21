@@ -552,7 +552,9 @@ function mergeField(
           !isPlainObject(v) ||
           typeof v.clock !== "number" ||
           !Number.isFinite(v.clock) ||
+          v.clock < 0 ||
           typeof v.deviceId !== "string" ||
+          v.deviceId.length === 0 ||
           !("value" in v)
         ) {
           throw new TypeError(
