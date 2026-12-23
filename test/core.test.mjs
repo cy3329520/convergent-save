@@ -305,3 +305,31 @@ test("lww: malformed stamps from JSON (negative clock, empty deviceId) are rejec
   assert.throws(() => mergeSaves(s, good, { name: { value: "b", clock: -1, deviceId: "pc" } }), /lww/);
   assert.throws(() => mergeSaves(s, good, { name: { value: "b", clock: 2, deviceId: "" } }), /lww/);
 });
+
+test("appendLog rejects non-finite id/ts/clock instead of breaking convergence", () => {
+  const s = defineSchema({ log: "appendLog" });
+  // A NaN ts used to make the sort comparator return NaN, so the merged
+  // entry order depended on which save was passed first.
+  assert.throws(
+    () => mergeSaves(s, { log: [{ id: "a", ts: NaN }] }, { log: [{ id: "b", ts: 1 }] }),
+    /invalid "ts"/,
+  );
+  assert.throws(
+    () => mergeSaves(s, { log: [{ id: "a", clock: Infinity }] }, { log: [] }),
+    /invalid "clock"/,
+  );
+  assert.throws(
+    () => mergeSaves(s, { log: [{ id: NaN, ts: 1 }] }, { log: [] }),
+    /finite-number "id"/,
+  );
+  // Entries without ts/clock still merge and order by id.
+  const merged = mergeSaves(s, { log: [{ id: "b" }] }, { log: [{ id: "a" }] });
+  assert.deepEqual(merged.log.map((e) => e.id), ["a", "b"]);
+});
+
+test("incrementCounter rejects a counter that already holds invalid counts", () => {
+  assert.throws(() => incrementCounter({ dev: -5 }, "dev", 1), /invalid count/);
+  assert.throws(() => incrementCounter({ dev: NaN }, "dev", 1), /invalid count/);
+  assert.throws(() => incrementCounter({ other: -1 }, "dev", 1), /invalid count/);
+  assert.deepEqual(incrementCounter({ dev: 2 }, "dev", 3), { dev: 5 });
+});

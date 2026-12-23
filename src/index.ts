@@ -354,6 +354,15 @@ export function incrementCounter(
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     throw new TypeError("convergent-save: incrementCounter amount must be a positive number.");
   }
+  if (counter) {
+    for (const [k, n] of Object.entries(counter)) {
+      if (typeof n !== "number" || !Number.isFinite(n) || n < 0) {
+        throw new TypeError(
+          `convergent-save: counter has invalid count for device "${k}": ${String(n)} (counts only grow and must be >= 0).`,
+        );
+      }
+    }
+  }
   const keys = new Set(counter ? Object.keys(counter) : []);
   keys.add(deviceId);
   const next: Counter = {};
@@ -594,10 +603,25 @@ function mergeField(
           );
         }
         for (const e of v) {
-          if (!isPlainObject(e) || (typeof e.id !== "string" && typeof e.id !== "number")) {
+          if (
+            !isPlainObject(e) ||
+            (typeof e.id !== "string" &&
+              !(typeof e.id === "number" && Number.isFinite(e.id)))
+          ) {
             throw new TypeError(
-              `convergent-save: appendLog field "${path}" entries must be objects with a string/number "id", got ${fmt(e)}.`,
+              `convergent-save: appendLog field "${path}" entries must be objects with a string/finite-number "id", got ${fmt(e)}.`,
             );
+          }
+          // A NaN/Infinity ts or clock makes the sort comparator return
+          // NaN, so entry order would depend on argument order and the
+          // merge would stop converging. Reject instead of sorting.
+          for (const key of ["ts", "clock"] as const) {
+            if (key in e && e[key] !== undefined &&
+                (typeof e[key] !== "number" || !Number.isFinite(e[key]))) {
+              throw new TypeError(
+                `convergent-save: appendLog field "${path}" entry ${fmt(e.id)} has invalid "${key}": ${fmt(e[key])} (must be a finite number when present).`,
+              );
+            }
           }
         }
         return v as LogEntry[];

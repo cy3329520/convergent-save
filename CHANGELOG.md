@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `appendLog` now rejects entries with a non-finite `id`, `ts` or
+  `clock`: a `NaN` timestamp made the sort comparator return `NaN`, so
+  merged entry order depended on argument order and the merge stopped
+  converging. `incrementCounter` likewise rejects a counter that
+  already holds negative/`NaN` counts instead of propagating them
+  (merge already validated counts; the helper did not).
+
 - Keys named `__proto__`, `constructor`, `toString`, etc. are now treated
   as ordinary data everywhere: a counter device id, a declared schema
   field, or an undeclared save field with such a name previously was
