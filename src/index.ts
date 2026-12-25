@@ -177,6 +177,17 @@ function clone<T>(v: T): T {
 /** JSON.stringify with recursively sorted object keys (deterministic). */
 function stableStringify(v: unknown): string {
   if (v === undefined) return "undefined";
+  if (typeof v === "number") {
+    // JSON.stringify collapses NaN/Infinity to "null" and -0 to "0", which
+    // made union de-duplication keep whichever of [null]/[NaN] (or [0]/[-0])
+    // came first — merge(a, b) and merge(b, a) disagreed. Tag them apart;
+    // bare tags cannot collide with strings, which stringify quoted.
+    if (Number.isNaN(v)) return "NaN";
+    if (v === Infinity) return "Infinity";
+    if (v === -Infinity) return "-Infinity";
+    if (Object.is(v, -0)) return "-0";
+    return String(v);
+  }
   if (v === null || typeof v !== "object") return JSON.stringify(v) ?? "undefined";
   if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
   const keys = Object.keys(v as Record<string, unknown>).sort();
@@ -197,7 +208,17 @@ function compareValues(a: unknown, b: unknown): number {
   const ra = rank(a);
   const rb = rank(b);
   if (ra !== rb) return ra - rb;
-  if (typeof a === "number" && typeof b === "number") return a - b;
+  if (typeof a === "number" && typeof b === "number") {
+    // Total order incl. non-finite values: -Infinity < finite < Infinity
+    // < NaN, and -0 < 0. Plain a - b is NaN whenever either side is NaN
+    // or both are the same infinity, leaving sort order input-dependent.
+    if (Number.isNaN(a) || Number.isNaN(b)) {
+      return Number.isNaN(a) === Number.isNaN(b) ? 0 : Number.isNaN(a) ? 1 : -1;
+    }
+    if (a !== b) return a < b ? -1 : 1;
+    if (Object.is(a, -0) !== Object.is(b, -0)) return Object.is(a, -0) ? -1 : 1;
+    return 0;
+  }
   const sa = stableStringify(a);
   const sb = stableStringify(b);
   return sa < sb ? -1 : sa > sb ? 1 : 0;

@@ -333,3 +333,24 @@ test("incrementCounter rejects a counter that already holds invalid counts", () 
   assert.throws(() => incrementCounter({ other: -1 }, "dev", 1), /invalid count/);
   assert.deepEqual(incrementCounter({ dev: 2 }, "dev", 3), { dev: 5 });
 });
+
+test("union/unknown merges stay commutative for NaN, Infinity and -0", () => {
+  // stableStringify used to collapse NaN/Infinity to "null" and -0 to
+  // "0", so de-duplication kept whichever side came first.
+  const s = defineSchema({ items: "union" });
+  const ab = mergeSaves(s, { items: [null] }, { items: [NaN] }).items;
+  const ba = mergeSaves(s, { items: [NaN] }, { items: [null] }).items;
+  assert.equal(ab.length, 2);
+  assert.deepEqual(ab, ba);
+  const zerosAB = mergeSaves(s, { items: [-0] }, { items: [0] }).items;
+  const zerosBA = mergeSaves(s, { items: [0] }, { items: [-0] }).items;
+  assert.equal(zerosAB.length, 2);
+  assert.ok(Object.is(zerosAB[0], -0) && Object.is(zerosBA[0], -0));
+  const inf = mergeSaves(s, { items: [Infinity, NaN] }, { items: [1, -Infinity] }).items;
+  assert.deepEqual(inf, [-Infinity, 1, Infinity, NaN]);
+  const empty = defineSchema({});
+  assert.deepEqual(
+    mergeSaves(empty, { x: NaN }, { x: null }),
+    mergeSaves(empty, { x: null }, { x: NaN }),
+  );
+});

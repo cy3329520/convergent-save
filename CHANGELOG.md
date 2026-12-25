@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `union` (and undeclared-field) merges are commutative again for
+  `NaN`, `Infinity` and `-0`: the internal stable stringify collapsed
+  `NaN`/`Infinity` to `"null"` and `-0` to `"0"`, so de-duplication
+  kept whichever of `[null]`/`[NaN]` came first and `merge(a, b)`
+  disagreed with `merge(b, a)`. Numbers now get distinct tags and a
+  total order (`-Infinity < finite < Infinity < NaN`, `-0 < 0`).
+
 - `appendLog` now rejects entries with a non-finite `id`, `ts` or
   `clock`: a `NaN` timestamp made the sort comparator return `NaN`, so
   merged entry order depended on argument order and the merge stopped
