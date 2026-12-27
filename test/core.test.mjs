@@ -354,3 +354,11 @@ test("union/unknown merges stay commutative for NaN, Infinity and -0", () => {
     mergeSaves(empty, { x: null }, { x: NaN }),
   );
 });
+
+test("totalCounter rejects corrupt counts instead of poisoning the total", () => {
+  assert.throws(() => totalCounter({ a: NaN }), TypeError);
+  assert.throws(() => totalCounter({ a: -5, b: 3 }), TypeError);
+  assert.throws(() => totalCounter({ a: "3", b: 1 }), TypeError);
+  assert.equal(totalCounter({ a: 2, b: 3 }), 5);
+  assert.equal(totalCounter(null), 0);
+});

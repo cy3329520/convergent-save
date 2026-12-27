@@ -399,7 +399,17 @@ export function incrementCounter(
 export function totalCounter(counter: Counter | null | undefined): number {
   if (!counter) return 0;
   let sum = 0;
-  for (const v of Object.values(counter)) sum += v;
+  for (const [k, v] of Object.entries(counter)) {
+    // Same validation as incrementCounter: a corrupt count (NaN,
+    // negative, or a string from a hand-edited save) must not silently
+    // poison the total — "3" + 1 used to return the string "031".
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+      throw new TypeError(
+        `convergent-save: counter has invalid count for device "${k}": ${String(v)} (counts only grow and must be >= 0).`,
+      );
+    }
+    sum += v;
+  }
   return sum;
 }
 
