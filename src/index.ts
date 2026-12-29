@@ -390,7 +390,16 @@ export function incrementCounter(
   for (const k of [...keys].sort()) {
     const current =
       counter && hasOwn(counter, k) ? (counter[k] as number) : 0;
-    setOwn(next, k, current + (k === deviceId ? amount : 0));
+    const updated = current + (k === deviceId ? amount : 0);
+    // Two finite counts can still overflow to Infinity, which every
+    // other counter check then rejects — refuse to mint a counter
+    // totalCounter itself would throw on.
+    if (!Number.isFinite(updated)) {
+      throw new TypeError(
+        `convergent-save: incrementCounter would overflow device "${k}"'s count.`,
+      );
+    }
+    setOwn(next, k, updated);
   }
   return next;
 }
@@ -409,6 +418,9 @@ export function totalCounter(counter: Counter | null | undefined): number {
       );
     }
     sum += v;
+    if (!Number.isFinite(sum)) {
+      throw new TypeError("convergent-save: counter total overflows finite numbers.");
+    }
   }
   return sum;
 }

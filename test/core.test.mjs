@@ -53,6 +53,10 @@ test("incrementCounter is immutable and validates input", () => {
   assert.equal(totalCounter(undefined), 0);
   assert.throws(() => incrementCounter(c0, "phone", 0), /positive/);
   assert.throws(() => incrementCounter(c0, "", 1), /deviceId/);
+  // Finite inputs can still overflow: never mint an Infinity count that
+  // totalCounter would then reject, and never return an Infinity total.
+  assert.throws(() => incrementCounter({ phone: 1e308 }, "phone", 1e308), /overflow/);
+  assert.throws(() => totalCounter({ phone: 1e308, tablet: 1e308 }), /overflow/);
 });
 
 test("union de-duplicates and sorts deterministically", () => {
