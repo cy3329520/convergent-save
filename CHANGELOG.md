@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `syncSave` no longer reports `"empty"` when one side failed to load
+  and the other was empty — that hid the failure from status-only
+  callers; it is `"partial"` (both-loaded-and-empty stays `"empty"`).
+  Stored values that are valid JSON but not a save object (array,
+  number, string) now reject in `load()` like corrupt JSON, so the
+  other side still syncs instead of the whole sync throwing in merge.
+
 - `union` (and undeclared-field) merges are commutative again for
   `NaN`, `Infinity` and `-0`: the internal stable stringify collapsed
   `NaN`/`Infinity` to `"null"` and `-0` to `"0"`, so de-duplication

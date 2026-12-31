@@ -34,6 +34,21 @@ export interface StorageLike {
  * Corrupt JSON makes load() reject, so syncSave() will leave that side
  * untouched instead of overwriting it blindly.
  */
+function assertSaveObject<T>(value: unknown, key: string): T | null {
+  if (value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    // Valid JSON, wrong shape (array/number/string from another app
+    // sharing the key, or a hand-edited save). Treat it like corrupt
+    // JSON: load() rejects, so syncSave() leaves this side untouched
+    // and still syncs the other, instead of the whole sync throwing
+    // inside the merge.
+    throw new Error(
+      `convergent-save: stored value at "${key}" is not a save object; expected a JSON object or null.`,
+    );
+  }
+  return value as T;
+}
+
 export function createLocalStorageStore<T = Record<string, unknown>>(
   key: string,
   storage?: StorageLike,
@@ -54,8 +69,9 @@ export function createLocalStorageStore<T = Record<string, unknown>>(
       const raw = resolve().getItem(key);
       if (raw === null || raw === undefined) return null;
       try {
-        return JSON.parse(raw) as T;
+        return assertSaveObject<T>(JSON.parse(raw), key);
       } catch (err) {
+        if (err instanceof Error && err.message.startsWith('convergent-save:')) throw err;
         throw new Error(
           `convergent-save: stored value at "${key}" is not valid JSON: ${(err as Error).message}`,
         );
@@ -94,14 +110,15 @@ export function createAsyncKVStore<T = Record<string, unknown>>(
       if (typeof raw === "string") {
         if (raw.length === 0) return null;
         try {
-          return JSON.parse(raw) as T;
+          return assertSaveObject<T>(JSON.parse(raw), key);
         } catch (err) {
+          if (err instanceof Error && err.message.startsWith("convergent-save:")) throw err;
           throw new Error(
             `convergent-save: value at "${key}" is not valid JSON: ${(err as Error).message}`,
           );
         }
       }
-      if (typeof raw === "object") return raw as T;
+      if (typeof raw === "object") return assertSaveObject<T>(raw, key);
       throw new Error(
         `convergent-save: value at "${key}" has unexpected type ${typeof raw}; expected a JSON string, an object, or null.`,
       );
@@ -206,7 +223,11 @@ export async function syncSave<T extends Record<string, unknown>>(
   if (localData === null && cloudData === null && initial === undefined) {
     return {
       merged: null,
-      status: "empty",
+      // "empty" means both sides loaded and were empty. If a side
+      // failed to load, its contents are unknown — that is "partial",
+      // not empty, or callers checking only status would miss the
+      // failure (and might seed a fresh save over unknown progress).
+      status: localLoaded && cloudLoaded ? "empty" : "partial",
       localLoaded,
       cloudLoaded,
       localSaved: false,

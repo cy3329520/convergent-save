@@ -148,3 +148,24 @@ test("syncSave: empty cloud receives the local save (first upload)", async () =>
   assert.equal(result.status, "ok");
   assert.deepEqual(cloud.data, { progress: 8, achievements: ["a"] });
 });
+
+test("syncSave: load failure + empty other side is 'partial', not 'empty'", async () => {
+  const local = memoryStore(null, { failLoad: true });
+  const cloud = memoryStore(null);
+  const result = await syncSave({ schema, local, cloud });
+  assert.equal(result.status, "partial");
+  assert.equal(result.merged, null);
+  assert.ok(result.errors.localLoad);
+  assert.equal(cloud.saveCalls, 0);
+});
+
+test("adapters reject non-object JSON as a load failure, other side still syncs", async () => {
+  const local = createLocalStorageStore("save", fakeStorage({ save: "[1,2]" }));
+  await assert.rejects(() => local.load(), /not a save object/);
+  const cloud = memoryStore({ progress: 7 });
+  const result = await syncSave({ schema, local, cloud });
+  assert.equal(result.status, "partial");
+  assert.equal(result.localLoaded, false);
+  assert.equal(result.cloudSaved, true);
+  assert.equal(cloud.data.progress, 7);
+});
